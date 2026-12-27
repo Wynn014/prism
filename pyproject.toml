@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "prism-cli"
+version = "1.1.0"
+description = "Ask one question, watch multiple AI models answer in parallel, then synthesize a judged final answer."
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [{ name = "Wynn014" }]
+dependencies = [
+    "openai>=1.40",
+    "rich>=13.0",
+    "tomli>=2.0; python_version < '3.11'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+prism = "prism.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/Wynn014/prism"
+
+[tool.setuptools.packages.find]
+include = ["prism*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,28 @@
+# Prism config. Copy to $XDG_CONFIG_HOME/prism/config.toml
+# (default: ~/.config/prism/config.toml). CLI flags override these values.
+
+[models]
+# members = [
+#   "anthropic/claude-sonnet-5.5",
+#   "deepseek/deepseek-v4.1-flash",
+#   "x-ai/grok-4.7",
+# ]
+# judge = "google/gemini-4-neon"
+# free = false
+# free_members = [
+#   "z-ai/glm-5.3:free",
+#   "google/gemma-4-31b-it:free",
+#   "nvidia/nemotron-3-ultra-550b-a55b:free",
+# ]
+# free_judge = "nvidia/nemotron-3.5-super-vl:free"
+
+[output]
+# reports_dir = "~/.local/share/prism/reports"
+# copy = false
+# notify = false
+
+[theme]
+# auto = use Caelestia's Material You scheme when present, otherwise the terminal ANSI palette
+# ansi = always use semantic terminal colors
+# caelestia = prefer Caelestia, fall back to ANSI if the scheme file is missing
+source = "auto"
