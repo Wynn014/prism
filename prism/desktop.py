@@ -16,7 +16,7 @@ def _run(cmd: list[str], *, input_text: str | None = None) -> bool:
             stderr=subprocess.DEVNULL,
         )
         return True
-    except (OSError, subprocess.CalledProcessError):
+    except (OSError, ValueError, subprocess.CalledProcessError):
         return False
 
 

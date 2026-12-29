@@ -38,6 +38,8 @@ def read_stdin_if_piped(stdin=None) -> str:
     if stdin is None or stdin.isatty():
         return ""
     try:
+        if hasattr(stdin, "reconfigure"):
+            stdin.reconfigure(errors="replace")  # logs may contain invalid UTF-8
         return stdin.read()
     except Exception:
         return ""
@@ -66,6 +68,8 @@ def main(argv: list[str] | None = None) -> None:
             sys.stdout.reconfigure(encoding="utf-8")
         except Exception:
             pass
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")  # an unprintable character must not end the run
 
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -97,7 +101,7 @@ def main(argv: list[str] | None = None) -> None:
     question = resolve_question(
         args.question,
         piped,
-        is_tty=sys.stdin.isatty(),
+        is_tty=sys.stdin is not None and sys.stdin.isatty(),
         prompt=lambda: console.input(f"[{resolved_theme.prompt}]Ask Prism:[/] "),
     )
     if not question:

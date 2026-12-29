@@ -15,6 +15,7 @@ from rich import box
 from rich.console import Console
 from rich.live import Live
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -75,11 +76,14 @@ async def stream_member(client, m: Member, question, mock, idx=0):
                 ],
                 max_tokens=MAX_TOKENS, stream=True,
             ), timeout=TIMEOUT_S)
-            async for chunk in stream:
-                if time.time() - m.start > TIMEOUT_S:
-                    raise asyncio.TimeoutError()
-                if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
-                    m.text += chunk.choices[0].delta.content
+
+            async def consume():
+                async for chunk in stream:
+                    if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
+                        m.text += chunk.choices[0].delta.content
+
+            # Bound the whole read, so a stream that stops sending chunks still times out.
+            await asyncio.wait_for(consume(), timeout=TIMEOUT_S - (time.time() - m.start))
             if not m.text.strip():
                 raise RuntimeError("empty response")
         m.status = "done"
@@ -156,7 +160,8 @@ def parse_judge(raw, n):
             continue
     scores = [None] * n
     if isinstance(data, dict):
-        for s in data.get("scores", []) or []:
+        items = data.get("scores")
+        for s in items if isinstance(items, list) else []:
             try:
                 k = int(s.get("member")) - 1
                 if 0 <= k < n:
@@ -214,14 +219,18 @@ def scoreboard(members, scores, good, judge_model):
         win = s is not None and best is not None and s["score"] == best
         score = "-" if s is None else f"{s['score']:g}/10"
         t.add_row(("WINNER " if win else "") + short_name(m.model), score, f"{m.elapsed:.1f}s",
-                  s["reason"] if s else "(no score)", style=theme.winner if win else None)
+                  Text(s["reason"] if s else "(no score)"), style=theme.winner if win else None)
     return t
 
 
 def save_report(question, members, scores, good, final, judge_model, ok_json, reports_dir: Path):
     out = Path(reports_dir)
     out.mkdir(parents=True, exist_ok=True)
-    path = out / f"prism-{datetime.now():%Y%m%d-%H%M%S}.md"
+    stem, n = f"prism-{datetime.now():%Y%m%d-%H%M%S}", 1
+    path = out / f"{stem}.md"
+    while path.exists():  # another run finished in the same second
+        n += 1
+        path = out / f"{stem}-{n}.md"
     by_index = {orig: scores[k] for k, (orig, _) in enumerate(good)}
     lines = ["# Prism Report", "", f"*{datetime.now():%Y-%m-%d %H:%M}*", "",
              "## Question", "", question, "", "## Model answers", ""]
@@ -236,7 +245,7 @@ def save_report(question, members, scores, good, final, judge_model, ok_json, re
     if not ok_json:
         lines += ["*(Judge output was not valid JSON; fallback parsing used.)*", ""]
     lines += [final, ""]
-    path.write_text("\n".join(lines), encoding="utf-8")
+    path.write_text("\n".join(lines), encoding="utf-8", errors="replace")
     return path
 
 
@@ -277,7 +286,7 @@ async def run(settings: Settings, question: str, members_ids: list[str], judge_m
         try:
             (scores, final, ok_json), good = await ask_judge(client, judge_model, question, members, settings.mock)
         except Exception as e:
-            console.print(f"[bold {theme.error}]Judge failed:[/] {type(e).__name__}: {e}")
+            console.print(f"[bold {theme.error}]Judge failed:[/] {type(e).__name__}: {escape(str(e))}")
             good = [(i, m) for i, m in enumerate(members) if m.ok]
             scores, ok_json = [None] * len(good), False
             final = "\n\n".join(f"**{m.model}:**\n\n{m.text}" for _, m in good)
@@ -286,19 +295,25 @@ async def run(settings: Settings, question: str, members_ids: list[str], judge_m
     console.print(Panel(Markdown(final), title="Final answer", border_style=theme.final, box=box.DOUBLE))
     if not ok_json:
         console.print(f"[{theme.muted}]Note: judge output wasn't clean JSON, so fallback parsing was used.[/]")
-    path = save_report(question, members, scores, good, final, judge_model, ok_json, settings.reports_dir)
-    console.print(f"Report saved: [bold]{path}[/]")
+    try:
+        path = save_report(question, members, scores, good, final, judge_model, ok_json, settings.reports_dir)
+        console.print(f"Report saved: [bold]{escape(str(path))}[/]")
+    except OSError as e:  # still copy/notify below so the answer isn't lost
+        path = None
+        console.print(f"[bold {theme.error}]Report not saved:[/] {escape(str(e))}")
 
     if settings.copy:
         ok, message = copy_to_clipboard(_plain_final(final))
         style = theme.ok if ok else theme.muted
         console.print(f"[{style}]{message}[/]")
     if settings.notify:
-        preview = _plain_final(final).splitlines()[0][:120] if final else "Run finished"
+        preview = (_plain_final(final).splitlines() or ["Run finished"])[0][:120]
         ok, message = send_notification("Prism finished", preview)
         if not ok:
             console.print(f"[{theme.muted}]{message}[/]")
 
     if client:
         await client.close()
+    if path is None:
+        sys.exit(1)
     return path, final
